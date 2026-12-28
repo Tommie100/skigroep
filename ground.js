@@ -94,7 +94,7 @@ const Ground = (() => {
     });
     gl.touchPitch.disable(); el.classList.add('ground');
     const pins = new Map(), data = {}, m = { gl, el, touched: 0, tiles: { good: 0, bad: 0 }, mode, tilt: !!tilt && active && SNOWY, base: mode === 'snow' ? 'land' : 'far' }; let ready = false;
-    let sticks = new Map();
+    let sticks = new Map(); const marks = Marks.layer(gl, pins);
     const put = n => { const s = gl.getSource(n); if (s) s.setData(all(data[n] || [])); };
     gl.on('load', () => { ready = true; dress(); if (tilt) m.lean(true, 0); for (const n in data) put(n); });
     /* Winter of foto: de lagen van allebei staan klaar en er is er steeds één zichtbaar. Lijnen en namen krijgen er kleuren bij die
@@ -126,10 +126,10 @@ const Ground = (() => {
     // Tikken op een lift of piste, of lang drukken op een lege plek.
     const stuck = p => gl.queryRenderedFeatures([[p.x - 5, p.y - 5], [p.x + 5, p.y + 5]], { layers: ['stick'] }).map(f => sticks.get(f.properties.i)).filter(x => x?.tap).sort((a, b) => b.z - a.z)[0];
     if (active) {
-      gl.on('click', e => { const st = stuck(e.point); if (st) return st.tap(); if (!m.onspot || gl.getZoom() < 10.6) return; const { x, y } = e.point, r = 13, hit = gl.queryRenderedFeatures([[x - r, y - r], [x + r, y + r]], { layers: ['lift', 'piste', 'field', 'names'] }).sort((a, b) => 'names lift piste field'.indexOf(a.layer.id) - 'names lift piste field'.indexOf(b.layer.id)); let f = hit.find(q => q.layer.id !== 'names'); const t = hit.find(q => q.layer.id === 'names'); if (t) f = (data.pistes || []).find(q => q.properties.n && t.properties.n === q.properties.n && q.properties.k !== 's') || f; m.onspot(f ? { k: f.properties.k === 'l' ? 'l' : 'p', n: f.properties.n, g: f.properties.g, t: f.properties.t, len: f.properties.len, lat: f.properties.y0, lon: f.properties.x0 } : null); });
+      gl.on('click', e => { const st = marks.hit(e.point) || stuck(e.point); if (st) return st.tap(); if (!m.onspot || gl.getZoom() < 10.6) return; const { x, y } = e.point, r = 13, hit = gl.queryRenderedFeatures([[x - r, y - r], [x + r, y + r]], { layers: ['lift', 'piste', 'field', 'names'] }).sort((a, b) => 'names lift piste field'.indexOf(a.layer.id) - 'names lift piste field'.indexOf(b.layer.id)); let f = hit.find(q => q.layer.id !== 'names'); const t = hit.find(q => q.layer.id === 'names'); if (t) f = (data.pistes || []).find(q => q.properties.n && t.properties.n === q.properties.n && q.properties.k !== 's') || f; m.onspot(f ? { k: f.properties.k === 'l' ? 'l' : 'p', n: f.properties.n, g: f.properties.g, t: f.properties.t, len: f.properties.len, lat: f.properties.y0, lon: f.properties.x0 } : null); });
       let hold = 0; const stay = () => clearTimeout(hold); gl.on('touchstart', e => { stay(); if (e.points?.length > 1) return; hold = setTimeout(() => m.onhold?.({ lat: e.lngLat.lat, lon: e.lngLat.lng }), 600); }); for (const k of ['touchend', 'touchmove', 'touchcancel', 'movestart']) gl.on(k, stay);
     }
-    gl.on('click', 'areas', e => { if (stuck(e.point)) return; const f = e.features?.[0]; if (f && gl.getZoom() < 12.2) m.onarea?.(f.properties.i); });
+    gl.on('click', 'areas', e => { if (marks.hit(e.point) || stuck(e.point)) return; const f = e.features?.[0]; if (f && gl.getZoom() < 12.2) m.onarea?.(f.properties.i); });
 
     if (credit) { const c = document.createElement('div'); c.className = 'credit'; el.append(c); m.credit = () => { const t = credit(m); if (c._t !== t) { c._t = t; c.innerHTML = t; } }; gl.on('moveend', m.credit); }
 
@@ -141,6 +141,12 @@ const Ground = (() => {
       box() { const b = gl.getBounds(); return { s: b.getSouth(), n: b.getNorth(), w: b.getWest(), e: b.getEast() }; },
       // Is deze plek te zien, met wat ruimte tot de randen?
       sees(lat, lon, [t = 0, r = 0, b = 0, l = 0] = []) { const p = gl.project([lon, lat]); return p.x >= l && p.x <= el.clientWidth - r && p.y >= t && p.y <= el.clientHeight - b; },
+      /* Past alles in de vrije ruimte? Zo niet, een stukje uitzoomen rond het midden daarvan. In 3D telt de hoogte mee: wie veel lager staat,
+         zakt anders onder het paneel. */
+      snug(list, [t, r, b, l]) {
+        if (list.every(([lat, lon]) => m.sees(lat, lon, [t, r, b, l]))) return true; const W = el.clientWidth, H = el.clientHeight, x = (l + W - r) / 2, y = (t + H - b) / 2, P = list.map(([lat, lon]) => gl.project([lon, lat])), X = P.map(p => p.x), Y = P.map(p => p.y), mid = a => (Math.min(...a) + Math.max(...a)) / 2;
+        const k = Math.max((Math.max(...X) - Math.min(...X)) / Math.max(40, W - l - r), (Math.max(...Y) - Math.min(...Y)) / Math.max(40, H - t - b)); gl.panBy([mid(X) - x, mid(Y) - y], { duration: 0 }); if (k > .95) gl.jumpTo({ zoom: Math.max(3, gl.getZoom() - Math.min(1.2, Math.log2(k) + .12)) }); return false;
+      },
       view(lat, lon, zoom = m.zoom(), { ms = 0, dy = 0, turn } = {}) { gl.easeTo({ center: [lon, lat], zoom: zoom - 1, offset: [0, dy], duration: ms, ...(turn == null ? {} : { bearing: turn }) }); },
       /* `up` is de richting waarin de berg omhoog gaat. In 3D kijk je daarheen, zoals op een pistekaart: het dal vooraan, de toppen achteraan.
          De kaart ligt dan schuin en wordt in de hoogte korter, dus er past meer in beeld. */
@@ -159,7 +165,7 @@ const Ground = (() => {
       glide(on) { if (!m.tilt && on) return; gl.setCenterClampedToGround(!on); },
       eye(c) { if (!c) { const q = gl.getCenter(); return { lat: q.lat, lon: q.lng, b: gl.getBearing(), p: gl.getPitch(), z: gl.getZoom(), e: gl.getCenterElevation?.() || 0 }; } gl.jumpTo({ center: [c.lon, c.lat], bearing: c.b, pitch: c.p, zoom: c.z, elevation: c.e }); },
       set(n, f) { data[n] = f; if (ready) put(n); },
-      paint() { if (ready) dress(); },
+      paint() { if (ready) dress(); marks.fresh(); },
       // Van winter naar foto en terug.
       wear(mode) { if (m.mode === mode) return; m.mode = mode; m.base = mode === 'snow' ? 'land' : 'far'; m.tiles.good = m.tiles.bad = 0; if (ready) dress(); m.credit?.(); },
       /* 3D aan of uit. Aan: de bergen komen omhoog en de kaart kantelt. Uit: eerst terug naar recht van boven, dan pas plat. */
@@ -169,13 +175,8 @@ const Ground = (() => {
         else { gl.touchPitch.disable(); const flat = () => { if (!m.tilt) gl.setTerrain(null); }; if (ms) { gl.once('moveend', flat); gl.easeTo({ pitch: 0, duration: ms }); } else { gl.jumpTo({ pitch: 0 }); flat(); } }
       },
       again() { m.tiles.good = m.tiles.bad = 0; for (const s of ['far', 'near', 'dem', 'hill', 'land']) { const x = gl.getSource(s); if (x) x.setTiles(x.tiles); } },
-      // Iets op de kaart dat altijd rechtop blijft staan: een nummer, een foto, een vriend, of waar je bent.
-      pin(id, lat, lon, html, { cls = '', z = 1, tap, side } = {}) {
-        let p = pins.get(id);
-        if (!p) { const e = document.createElement(tap ? 'button' : 'div'); e.className = 'spot ' + cls; if (tap) { e.type = 'button'; e.onclick = ev => { ev.stopPropagation(); p.tap(); }; } p = { e, mk: new MapGL.Marker({ element: e, anchor: side ? 'left' : 'center', offset: side ? [11, 0] : [0, 0], subpixelPositioning: true, opacityWhenCovered: /^way\.[nf]/.test(id) ? '.5' : '1' }).setLngLat([lon, lat]).addTo(gl) }; pins.set(id, p); }
-        else p.mk.setLngLat([lon, lat]);
-        p.tap = tap; p.e.style.zIndex = z; if (p.h !== html) { p.h = html; p.e.innerHTML = html; } p.lat = lat; p.lon = lon; return p;
-      },
+      // Iets dat altijd rechtop op zijn plek staat: een vriend, een vlag, of waar je bent. Hoe het eruitziet staat in marks.js.
+      pin(id, lat, lon, look, { z = 1, tap } = {}) { pins.set(id, { id, lat, lon, look, z, tap }); marks.again(); },
       /* Vaste plaatjes op de kaart: [{i, lat, lon, z, draw, tap}]. draw() geeft een getekend vlak op drievoudige grootte; dezelfde i is hetzelfde plaatje. */
       stick(list) {
         const old = sticks; sticks = new Map(list.map(p => [p.i, p])); const mine = sticks, show = () => m.set('stick', list.filter(p => gl.hasImage(p.i)).map(p => ({ type: 'Feature', properties: { i: p.i, z: p.z || 0 }, geometry: { type: 'Point', coordinates: [p.lon, p.lat] } })));
@@ -187,12 +188,13 @@ const Ground = (() => {
         ready ? go() : gl.once('load', go);
       },
       sticks: () => [...sticks.values()], hush: on => { if (ready) gl.setLayoutProperty('stick', 'visibility', on ? 'none' : 'visible'); },
-      unpin(from) { for (const [id, p] of pins) if (id === from || id.startsWith(from + '.')) { p.mk.remove(); pins.delete(id); } },
+      unpin(from) { for (const id of [...pins.keys()]) if (id === from || id.startsWith(from + '.')) pins.delete(id); marks.again(); },
+      plain: on => marks.hide(on),
       pins: from => [...pins].filter(([id]) => id.startsWith(from + '.')).map(([id, p]) => ({ id, lat: p.lat, lon: p.lon })),
       // Het blauwe stipje zoals je dat van je telefoon kent, met een lichte cirkel zo groot als de gps onzeker is.
       me(lat, lon, r) {
         if (lat == null) { m.unpin('me'); return m.set('acc', []); }
-        m.pin('me', lat, lon, '<i></i>', { cls: 'me', z: 6 }); const o = [], y = Math.min(r || 0, 3000) / 111320, x = y / Math.cos(lat * Math.PI / 180); if (r > 12) for (let i = 0; i <= 48; i++) o.push([lon + Math.cos(i / 24 * Math.PI) * x, lat + Math.sin(i / 24 * Math.PI) * y]); m.set('acc', o.length ? [face(o, {})] : []);
+        m.pin('me', lat, lon, Marks.me, { z: 6 }); const o = [], y = Math.min(r || 0, 3000) / 111320, x = y / Math.cos(lat * Math.PI / 180); if (r > 12) for (let i = 0; i <= 48; i++) o.push([lon + Math.cos(i / 24 * Math.PI) * x, lat + Math.sin(i / 24 * Math.PI) * y]); m.set('acc', o.length ? [face(o, {})] : []);
       }
     });
   }

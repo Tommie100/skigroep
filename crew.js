@@ -80,7 +80,7 @@ const Crew = (() => {
 
   /* ---------- Scherm ---------- */
   // list zijn al je groepen, cfg is de groep die open staat. Alleen daarmee deel je je plek.
-  let o, list = [], cfg = null, last = '', data = null, got = 0, bad = 0, busy = false, timer = 0, sel = '', shown = false, fitted = 0, moved = false, flat = false, tall = false, held = false, mine = { q: null, h: 0 };
+  let o, list = [], cfg = null, last = '', data = null, got = 0, bad = 0, busy = false, timer = 0, sel = '', shown = false, fitted = 0, moved = false, snug = 0, flat = false, tall = false, held = false, mine = { q: null, h: 0 };
   const box = () => o.box, key = 'crew', now = () => Date.now();
   const whole = g => g && typeof g === 'object' && HOST.test(g.db) && g.g && g.k && g.me && g.name;
   function load() {
@@ -171,10 +171,10 @@ const Crew = (() => {
   // Mensen op de kaart. Wie lang niets stuurde, wordt lichter.
   function pins(me) {
     const map = o.map(); if (!shown || !map) return;
-    const seen = new Set(), put = (id, z, html, over, tap) => { seen.add('crew.' + id); map.pin('crew.' + id, z.lat, z.lon, html, { cls: 'pin', z: over, tap }); };
+    const seen = new Set(), put = (id, z, look, over, tap) => { seen.add('crew.' + id); map.pin('crew.' + id, z.lat, z.lon, look, { z: over, tap }); };
     if (cfg && data) {
-      for (const [id, m] of others()) { const z = at(m); if (!z || !m.a && !m.h) continue; const s = status(m, now()); put(id, z, `${face(m, `${s.k === 'old' ? 'dim' : ''} ${m.h ? 'sosface' : ''} ${sel === id ? 'sel' : ''}`)}<u>${esc(m.n.split(' ')[0])}</u>`, m.h ? 9 : sel === id ? 8 : 4, () => show(id)); }
-      if (data.meet) put('_meet', data.meet, `<i class="face flag">${o.icon('flag')}</i><u>${data.meet.at ? hm(data.meet.at) : 'Meet'}</u>`, 5, () => meetInfo());
+      for (const [id, m] of others()) { const z = at(m); if (!z || !m.a && !m.h) continue; const s = status(m, now()); put(id, z, Marks.mate({ ini: ini(m.n), name: m.n.split(' ')[0], c: COL[m.c], pic: m.f && pics.get(m.f) || '', dim: s.k === 'old', sos: !!m.h, sel: sel === id }), m.h ? 9 : sel === id ? 8 : 4, () => show(id)); }
+      if (data.meet) put('_meet', data.meet, Marks.flag(data.meet.at ? hm(data.meet.at) : tr('Meet')), 5, () => meetInfo());
     }
     me ? map.me(me.lat, me.lon, me.acc) : map.me();
     for (const p of map.pins('crew')) if (!seen.has(p.id)) map.unpin(p.id);
@@ -183,7 +183,9 @@ const Crew = (() => {
   }
   function fit() {
     const map = o.map(), me = o.me(); if (!map) return; const ll = [...map.pins('crew').map(p => [p.lat, p.lon]), ...(me ? [[me.lat, me.lon]] : [])]; if (!ll.length) return;
-    map.resize(); map.fit(ll, { space: [o.top() + 34, 44, box().offsetHeight + 44, 44], max: 15 });
+    const space = () => [o.top() + 34, 44, box().offsetHeight + 44, 44]; map.resize(); map.fit(ll, { space: space(), max: 15 });
+    // Nameten: in 3D zakt wie veel lager staat uit beeld, en de hoogtes komen soms pas later binnen. Zodra je zelf schuift, houdt het op.
+    const t0 = Date.now(); let n = 0; clearTimeout(snug); const look = ms => { snug = setTimeout(() => { if (shown && !moved && !sel && o.map() === map && !(map.touched > t0) && !map.snug(ll, space().map((v, i) => i % 2 ? 30 : v - 12)) && ++n < 14) look(120); }, ms); }; look(450); map.gl.once('idle', () => { if (Date.now() - t0 < 12000) { clearTimeout(snug); look(60); } });
   }
   function show(id) { const z = at(data?.m[id]); if (!z) return; o.open(); sel = id; moved = true; draw(); const map = o.map(); if (map) map.view(z.lat, z.lon, Math.max(map.zoom(), 14.5), { dy: (o.top() - box().offsetHeight) / 2, ms: 450 }); }
 
@@ -197,7 +199,7 @@ const Crew = (() => {
   function join(g) {
     const been = list.find(x => x.g === g?.g); if (been) { o.open(); return open(been, true); }
     if (list.length > 11) return o.say('You’re in 12 groups. Leave one first.');
-    o.sheet(g ? `Join ${g.n}` : 'Start a group', `${field('cname', 'Your name', o.name?.() || last)}${g ? '' : field('cgroup', 'Name of the group', '', 'placeholder="For example: Family"')}${consent(true)}${PROMISE()}${o.extra?.(g) || ''}<div class="act"><button class="pill dark" data-c="go">${g ? 'Join' : 'Start'}</button></div>`, async e => {
+    o.sheet(g ? tr('Join {name}', { name: g.n }) : 'Start a group', `${field('cname', 'Your name', o.name?.() || last)}${g ? '' : field('cgroup', 'Name of the group', '', 'placeholder="For example: Family"')}${consent(true)}${PROMISE()}${o.extra?.(g) || ''}<div class="act"><button class="pill dark" data-c="go">${g ? 'Join' : 'Start'}</button></div>`, async e => {
       const y = e.target.closest('[data-y] button'); if (y) { for (const b of y.parentNode.children) b.setAttribute('aria-pressed', b === y); return; }
       if (!e.target.closest('[data-c=go]')) return; const name = val('cname'); if (!name) return document.getElementById('cname').focus(); const wrap = !!document.querySelector('#shbody [data-y] [data-v="1"][aria-pressed=true]');
       if (mine.h) return o.say('You asked for help in your group. Tap I’m OK there first.');

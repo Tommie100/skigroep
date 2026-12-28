@@ -15,7 +15,7 @@
   /* ---------- Kaart ---------- */
   let map = null; const areas = {}, area = k => areas[k] ||= Area.spare(k).catch(() => null);
   Ground.load().then(() => {
-    map = Ground.make($('big'), { credit: Ground.credit }); let t; const cover = () => Ground.cover(map, area, k => Area.key(...k)); map.on('load', cover); map.on('moveend', () => { clearTimeout(t); t = setTimeout(cover, 120); }); Crew.open();
+    map = Ground.make($('big'), { credit: Ground.credit }); let t; const cover = () => Ground.cover(map, area, k => Area.key(...k)); map.on('load', cover); Look.change(() => map.paint()); map.on('moveend', () => { clearTimeout(t); t = setTimeout(cover, 120); }); Crew.open();
   }, () => say('The map doesn’t work in this browser. Try Chrome or Safari.'));
 
   /* ---------- Versleutelen en versturen ---------- */
@@ -70,7 +70,7 @@
   $('dark').addEventListener('pointerdown', e => { e.preventDefault(); clearTimeout(hold); $('dark').style.color = '#fff'; hold = setTimeout(() => { lift(); wakeUp(); }, 2000); });
   for (const x of ['pointerup', 'pointercancel', 'pointerleave']) $('dark').addEventListener(x, lift); $('dark').addEventListener('contextmenu', e => e.preventDefault());
 
-  function qr(t) { const q = qrcode(0, 'M'); q.addData(t); q.make(); const n = q.getModuleCount(); let d = ''; for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) d += `M${x} ${y}h1v1h-1z`; return `<svg viewBox="-2 -2 ${n + 4} ${n + 4}" role="img" aria-label="QR code with the link" shape-rendering="crispEdges"><path fill="var(--ink)" d="${d}"/></svg>`; }
+  function qr(t) { const q = qrcode(0, 'M'); q.addData(t); q.make(); const n = q.getModuleCount(); let d = ''; for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) d += `M${x} ${y}h1v1h-1z`; return `<svg viewBox="-4 -4 ${n + 8} ${n + 8}" role="img" aria-label="QR code with the link" shape-rendering="crispEdges"><path fill="currentColor" d="${d}"/></svg>`; }
   const me = () => latest && Date.now() - latest[0] < 300e3 ? { t: latest[0], lat: latest[1], lon: latest[2], ele: latest[3], acc: near } : null, home = location.href.split('#')[0], came = location.hash, iphone = /iPhone|iPad/.test(navigator.userAgent), us = /^en-US/.test(navigator.language);
   Crew.init({
     box: $('crew'), map: () => map, me, on: active, io, db: HOME.db, web: home, icon, sheet, close, qr, miles: () => us, feet: () => us, top: () => $('mbar').getBoundingClientRect().bottom, open: () => {}, changed: () => {},
@@ -80,6 +80,9 @@
     extra: () => iphone && came ? `<a class="pill wide" href="skitracker://join${Crew.escape(came)}">Open in the Skitracker app</a>` : ''
   });
   Crew.open();
+  // De app voor iPhone, zodra hij in de App Store staat. Op Android is er geen, dus daar blijft dit weg. Een keer wegtikken is genoeg.
+  { const bar = $('getapp'), x = bar.querySelector('button'); let no = false; try { no = !!localStorage.getItem('noapp'); } catch (e) { /* geen opslag */ }
+    x.innerHTML = icon('close'); bar.querySelector('a').href = HOME.app || '#'; bar.hidden = no || !/^https:\/\/apps\.apple\.com\//.test(HOME.app || '') || /Android/.test(navigator.userAgent); x.onclick = () => { bar.hidden = true; try { localStorage.setItem('noapp', 1); } catch (e) { /* dan volgende keer weer */ } }; }
   $('mhere').onclick = () => { const m = me(); if (m) map?.view(m.lat, m.lon, Math.max(map.zoom(), 14), { ms: 450 }); else say(cfg?.on ? 'Still looking for your location.' : 'Turn on sharing first, with the three dots.'); };
   // De sleutel blijft niet in de adresbalk staan.
   if (came) { history.replaceState(null, '', home); if (!Crew.invited(came)) say('This link doesn’t work. Ask your friend to send it again.'); }
