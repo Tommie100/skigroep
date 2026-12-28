@@ -55,9 +55,23 @@
   const state = () => { $('pocket').hidden = !cfg?.on; $('dstate').textContent = active() ? 'Sharing your location' : 'Looking for your location'; };
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { wake(); follow(); } });
 
+  /* Binnenlaten en eruit zetten. Hetzelfde als SkiKeys.swift in de app: P-256, HKDF met SHA-256 en AES-GCM. */
+  const code = b => text(b).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''), EC = { name: 'ECDH', namedCurve: 'P-256' }, S = crypto.subtle;
+  const other = pk => S.importKey('raw', raw(pk), EC, false, []);
+  async function shared(mine, theirs, label, use) { const z = await S.deriveBits({ name: 'ECDH', public: theirs }, mine, 256), k = await S.importKey('raw', z, 'HKDF', false, ['deriveKey']); return S.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: T.encode(label) }, k, { name: 'AES-GCM', length: 256 }, false, [use]); }
+  const KEYS = {
+    pair: async () => { const p = await S.generateKey(EC, true, ['deriveBits']), j = await S.exportKey('jwk', p.privateKey); return { sk: j.d, pk: code(new Uint8Array(await S.exportKey('raw', p.publicKey))) }; },
+    derive: async (k, label) => code(new Uint8Array(await S.sign('HMAC', await S.importKey('raw', raw(k), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']), T.encode(label)))),
+    wrap: async (pk, t, label) => { const p = await S.generateKey(EC, true, ['deriveBits']), iv = crypto.getRandomValues(new Uint8Array(12)), a = new Uint8Array(await S.exportKey('raw', p.publicKey)), d = new Uint8Array(await S.encrypt({ name: 'AES-GCM', iv, additionalData: T.encode(label) }, await shared(p.privateKey, await other(pk), label, 'encrypt'), T.encode(t))), o = new Uint8Array(77 + d.length); o.set(a); o.set(iv, 65); o.set(d, 77); return code(o); },
+    unwrap: async (c, t, label) => { const b = raw(t), q = raw(c.pk), mine = await S.importKey('jwk', { kty: 'EC', crv: 'P-256', d: c.sk, x: code(q.subarray(1, 33)), y: code(q.subarray(33)), ext: true }, EC, false, ['deriveBits']); return new TextDecoder().decode(await S.decrypt({ name: 'AES-GCM', iv: b.subarray(65, 77), additionalData: T.encode(label) }, await shared(mine, await S.importKey('raw', b.subarray(0, 65), EC, false, []), label, 'decrypt'), b.subarray(77))); }
+  };
+  const room = c => ({ db: c.db, g: c.j, k: c.i });
   const io = {
+    ...KEYS,
+    asks: async c => { const r = await call(room(c), '', 'GET', undefined, 'r') || {}; return Promise.all(Object.entries(r).map(async ([id, x]) => ({ id, t: +x?.t || 0, a: !!x?.a, v: x?.a ? null : await open(room(c), 'ask/' + id, x?.d || '') }))); },
+    ask: async (a, v) => call(room(a), '/' + a.rid, 'PUT', await seal(room(a), 'ask/' + a.rid, v), 'r'), answer: (c, rid, t) => call(room(c), `/${rid}/a`, 'PUT', t, 'r'), heard: a => call(room(a), `/${a.rid}/a`, 'GET', undefined, 'r'), drop: (c, rid) => call(room(c), '/' + rid, 'DELETE', undefined, 'r'),
     set: async c => { cfg = c; follow(); if (c.now && !latest) await new Promise(ok => navigator.geolocation.getCurrentPosition(g => { moved(g); ok(); }, ok, { enableHighAccuracy: true, timeout: 8000 })); await send(true); return true; },
-    read: async c => { const r = await call(c, '') || {}, m = {}; await Promise.all(Object.entries(r.m || {}).map(async ([id, v]) => { m[id] = await open(c, id, v?.d || ''); })); return { m, meet: r.meet ? await open(c, 'meet', r.meet.d || '') : null }; },
+    read: async c => { const r = await call(c, '') || {}, m = {}; await Promise.all(Object.entries(r.m || {}).map(async ([id, v]) => { m[id] = await open(c, id, v?.d || ''); })); return { m, meet: r.meet ? await open(c, 'meet', r.meet.d || '') : null, x: r.x ? await open(c, 'x', r.x.d || '') : null }; },
     put: async (c, what, v) => { const f = what === 'face', n = what === 'me' ? c.me : f ? `face/${c.me}` : what, p = what === 'me' ? `/m/${n}` : f ? `/${c.me}` : `/${n}`, root = f ? 'f' : 'g'; v ? await call(c, p, 'PUT', await seal(c, n, v), root) : await call(c, p, 'DELETE', undefined, root); },
     face: async (c, who) => { const r = await call(c, `/${who}`, 'GET', undefined, 'f'); return r?.d ? open(c, `face/${who}`, r.d) : null; },
     leave: async c => { cfg = null; stop(); await call(c, `/m/${c.me}`, 'DELETE'); }
