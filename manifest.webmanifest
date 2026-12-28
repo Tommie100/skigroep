@@ -1,0 +1,1 @@
+{ "name": "Ski group", "short_name": "Ski group", "start_url": ".", "display": "standalone", "background_color": "#f0f6fe", "theme_color": "#f0f6fe", "icons": [{ "src": "icon.png", "sizes": "512x512", "type": "image/png" }] }
