@@ -6,7 +6,10 @@ const Lang = (() => {
   let now = 'en', forms = null, seen = new Map(), made = new Set();
   const add = (l, words) => { book[l] = Object.assign(book[l] || {}, words); if (l === now) fresh(); };
   const fresh = () => { forms = null; seen.clear(); };
-  const t = (s, v) => { const x = book[now]?.[s] ?? s, y = v ? x.replace(/\{(\w+)!?\}/g, (m, k) => v[k] ?? m) : x; if (now !== 'en') { if (made.size > 4000) made.clear(); made.add(y); } return y; };
+  /* Sta je op een snowboard, dan gaat het nergens over ski's. Dit past de Engelse tekst aan, en die wordt daarna gewoon vertaald. */
+  let ride = false; const BOARD = [[/^Time on skis$/, 'Time on board'], [/^Ski distance$/, 'Distance'], [/^Ski vertical$/, 'Vertical'], [/^Ski avg$/, 'Ride avg'], [/^On skis$/, 'Riding'], [/^on skis$/, 'on the board'], [/^Skier type$/, 'Rider type'], [/^Spring skier$/, 'Spring rider'], [/\bon skis\b/g, 'on your board'], [/\bkind of skier\b/g, 'kind of rider'], [/\byour skis\b/g, 'your board'], [/\b(I|we|you|You|You last|who you) skied\b/g, '$1 rode']];
+  const board = s => { if (!/[Ss]ki(s|ed|er| avg| dist| vert)/.test(s)) return s; for (const [a, b] of BOARD) s = s.replace(a, b); return s; };
+  const t = (s, v) => { if (ride) s = board(s); const x = book[now]?.[s] ?? s, y = v ? x.replace(/\{(\w+)!?\}/g, (m, k) => v[k] ?? m) : x; if (now !== 'en') { if (made.size > 4000) made.clear(); made.add(y); } return y; };
   const best = () => { const n = typeof navigator === 'undefined' ? {} : navigator; for (const l of n.languages || [n.language || 'en']) { const k = l.slice(0, 2).toLowerCase(); if (NAMES[k]) return k; } return 'en'; };
   const pick = l => { now = NAMES[l] ? l : best(); fresh(); try { document.documentElement.lang = now; } catch (e) { /* zonder pagina */ } return now; };
 
@@ -34,6 +37,7 @@ const Lang = (() => {
     return q.length ? p.map((z, i) => q[i] ?? z).join(', ') : s;
   }
   function text(s) {
+    if (ride) s = board(s);
     if (now === 'en' || !book[now] || !/[A-Za-z]{2}/.test(s)) return s; let x = seen.get(s); if (x != null) return x;
     const m = /^(\s*)([^]*?)(\s*)$/.exec(s); x = m[1] + line(m[2]) + m[3]; if (seen.size > 6000) seen.clear(); seen.set(s, x); return x;
   }
@@ -47,7 +51,7 @@ const Lang = (() => {
     for (const a of ATTR) { if (e.hasAttribute(a)) mark(e, a); for (const x of e.querySelectorAll('[' + a + ']')) mark(x, a); }
   }
   function watch(root) {
-    if (now === 'en') return; walk(root);
+    if (now === 'en' && !ride) return; walk(root);
     new MutationObserver(l => { for (const m of l) if (m.type === 'childList') m.addedNodes.forEach(walk); else if (m.type === 'attributes') mark(m.target, m.attributeName); else word(m.target); }).observe(root, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ATTR });
   }
 
@@ -55,8 +59,8 @@ const Lang = (() => {
   const comma = () => now !== 'en', one = (n, k = 1) => { const s = n.toFixed(k); return comma() ? s.replace('.', ',') : s; };
   const whole = n => { const x = Math.round(n); return Math.abs(x) >= 1e4 ? x.toLocaleString(LOCALE[now]).replace(/\u202f/g, '\u00a0') : String(x); };
   // De keuze uit de instellingen, meteen bij het laden, want andere bestanden gebruiken tr() al terwijl ze laden.
-  try { pick(JSON.parse(localStorage.getItem('settings') || '{}').lang); } catch (e) { /* zonder pagina blijft het Engels */ }
-  return { NAMES, add, t, pick, best, book, text, watch, has: s => known(s) != null, one, whole, get now() { return now; }, get locale() { return LOCALE[now]; } };
+  try { const s = JSON.parse(localStorage.getItem('settings') || '{}'); ride = s.act === 'board'; pick(s.lang); } catch (e) { /* zonder pagina blijft het Engels */ }
+  return { NAMES, add, board, ride(on) { ride = !!on; fresh(); }, t, pick, best, book, text, watch, has: s => known(s) != null, one, whole, get now() { return now; }, get locale() { return LOCALE[now]; } };
 })();
 const tr = Lang.t;
 if (typeof module !== 'undefined') module.exports = Lang;
