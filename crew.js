@@ -271,8 +271,10 @@ const Crew = (() => {
     if (!g.j) { const j = await o.io.derive(g.k, 'room'), i = await o.io.derive(g.k, 'ask'); g.j = j.slice(0, 24); g.i = i; } keep();
   }
   // De korte link van deze groep. Ligt de uitnodiging er nog niet, dan wordt hij nu neergelegd. Lukt dat niet, dan is er altijd nog de lange.
+  // Kent de webpagina de korte link al? Een oude pagina zou er niets mee kunnen; dan blijft het de lange.
+  let modern = false; const knows = async () => { if (modern) return true; const r = await fetch(o.web + 'home.json', { cache: 'no-store' }); return modern = r.ok && (await r.json()).s === 1; };
   async function brief(c) {
-    if (c.db !== o.db || !o.io.asks || !c.j) return ''; if (c.s) return c.s; const code = codeOf(await o.io.derive(c.k, 'link')), r = { db: c.db, ...porchOf(code) }, old = (await o.io.asks(r)).find(x => x.id === CARD);
+    if (c.db !== o.db || !o.io.asks || !c.j || !await knows()) return ''; if (c.s) return c.s; const code = codeOf(await o.io.derive(c.k, 'link')), r = { db: c.db, ...porchOf(code) }, old = (await o.io.asks(r)).find(x => x.id === CARD);
     if (old?.v?.j !== c.j) { if (old) return ''; await o.io.ask({ ...r, rid: CARD }, { j: c.j, i: c.i, n: c.n }); } c.s = code; keep(); return code;
   }
   // Iemand kwam binnen met een korte link: zoek de uitnodiging erbij.
